@@ -1383,7 +1383,9 @@ def parse_cookie(value: str | None, **kwargs: t.Any) -> ds.ImmutableMultiDict[st
 
 
 _cookie_no_quote_re = re.compile(r"[\w!#$%&'()*+\-./:<=>?@\[\]^`{|}~]*", re.A)
-_cookie_slash_re = re.compile(rb"[\x00-\x19\",;\\\x7f-\xff]", re.A)
+_cookie_slash_re = re.compile(rb"[\x00-\x1f\",;\\\x7f-\xff]", re.A)
+_cookie_domain_re = re.compile(r"[a-z0-9.-]+", re.A | re.IGNORECASE)
+_cookie_invalid_attr_re = re.compile(r"[\x00-\x1f\x7f;]")
 _cookie_slash_map = {b'"': b'\\"', b"\\": b"\\\\"}
 _cookie_slash_map.update(
     (v.to_bytes(1, "big"), b"\\%03o" % v)
@@ -1470,12 +1472,17 @@ def dump_cookie(
     if domain:
         domain = domain.partition(":")[0].lstrip(".").encode("idna").decode("ascii")
 
+        if _cookie_domain_re.fullmatch(domain) is None:
+            raise ValueError("Invalid cookie domain.")
+
     if isinstance(max_age, dt.timedelta):
         max_age = int(max_age.total_seconds())
 
     if expires is not None:
         if not isinstance(expires, str):
             expires = http_date(expires)
+        elif _cookie_invalid_attr_re.search(expires) is not None:
+            raise ValueError("Invalid cookie expires value.")
     elif max_age is not None and sync_expires:
         expires = http_date(dt.datetime.now(tz=dt.UTC).timestamp() + max_age)
 

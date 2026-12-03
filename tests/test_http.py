@@ -505,6 +505,44 @@ class TestHTTPUtility:
         value = http.dump_cookie("foo", "bar", partitioned=True, secure=False)
         assert value == "foo=bar; Secure; Path=/; Partitioned"
 
+    @pytest.mark.parametrize("code", range(0x20))
+    def test_cookie_escapes_all_ascii_control_chars(self, code: int) -> None:
+        raw = f"a{chr(code)}b"
+        dumped = http.dump_cookie("foo", raw, path=None)
+        assert dumped == f'foo="a\\{code:03o}b"'
+        assert http.parse_cookie(dumped)["foo"] == raw
+
+    @pytest.mark.parametrize(
+        "domain",
+        [
+            "example.com; Path=/admin",
+            "example.com; Secure",
+            "example.com\r\nSet-Cookie: evil=1",
+            "example.com\nX-Injected: 1",
+            "example.com\x00",
+            "example.com\x1b",
+            "bad domain.com",
+            "...",
+        ],
+    )
+    def test_cookie_domain_invalid(self, domain: str) -> None:
+        with pytest.raises(ValueError, match="Invalid cookie domain"):
+            http.dump_cookie("foo", "bar", domain=domain)
+
+    @pytest.mark.parametrize(
+        "expires",
+        [
+            "Thu, 01 Jan 1970 00:00:00 GMT; Path=/admin",
+            "Thu, 01 Jan 1970 00:00:00 GMT\r\nSet-Cookie: evil=1",
+            "Thu, 01 Jan 1970 00:00:00 GMT\x00",
+            "Thu, 01 Jan 1970 00:00:00 GMT\x1b",
+            "Thu, 01 Jan 1970 00:00:00 GMT\x7f",
+        ],
+    )
+    def test_cookie_expires_invalid(self, expires: str) -> None:
+        with pytest.raises(ValueError, match="Invalid cookie expires"):
+            http.dump_cookie("foo", "bar", expires=expires)
+
 
 class TestRange:
     def test_if_range_parsing(self):
